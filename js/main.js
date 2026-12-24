@@ -16,7 +16,9 @@ const W = WLD.W;
 let carRoot = null, carInner = null, carMeta = null, wheelBase = null, carEntry = null, carLen = 4.4;
 let checkpoints = [], mapInfo = null, tune = null;
 let last = performance.now(), hintTimer = 0, autoOffsetDone = false, stuckTimer = 0;
-const fwd = new THREE.Vector3(), tmp = new THREE.Vector3();
+let verified = false, tractionT = 0, flips = 0;
+const carDiag = { size: new THREE.Vector3(), meshes: 0, ok: false };
+const fwd = new THREE.Vector3(), tmp = new THREE.Vector3(), tmpB = new THREE.Box3(), tmpV = new THREE.Vector3(), tmpC = new THREE.Vector3();
 const smoke = { geo: null, pos: null, life: null, vel: null, n: 320, head: 0 };
 const skid = { mesh: null, i: 0, max: 420 };
 const dummy = new THREE.Object3D();
@@ -254,7 +256,7 @@ const handlers = {
       UI.toast(r.msg, r.ok ? 'ok' : 'err');
       if (r.ok) {
         AUD.sfx.save();
-        if (kind === 'car') { saveLocal('fit_' + id, false); if (id === S.carId && carRoot) { rebuildCarModel(); } }
+        if (kind === 'car') { saveLocal('fit_' + id, false); if (id === S.carId && carRoot) rebuildCarModel(); }
       }
     } catch (e) { console.error(e); UI.toast('Не удалось разобрать файл: ' + (e.message || e), 'err'); }
     UI.renderGarage(); UI.renderAssets();
@@ -270,6 +272,7 @@ const handlers = {
     }
     A.applyPaint(carInner, carMeta, tune);
     TEX.attachCar(carInner, S.carId);
+    verified = false;
     updateViewInfo();
   },
   mapChanged: () => { if (S.phase === 'garage') { WLD.setEnvironment(mapData(S.mapId).env); UI.renderGarage(); } },
@@ -326,6 +329,34 @@ function fitCarModel() {
   carLen = L;
 }
 
+/* ---------- самопроверка видимости машины ---------- */
+function verifyCar() {
+  if (!carRoot || verified) return;
+  carRoot.updateMatrixWorld(true);
+  tmpB.setFromObject(carRoot);
+  if (tmpB.isEmpty()) { carDiag.ok = false; updateViewInfo(); return; }
+  tmpB.getSize(carDiag.size);
+  tmpB.getCenter(tmpC);
+  let meshes = 0;
+  carRoot.traverse(o => { if (o.isMesh) { o.visible = true; meshes++; } });
+  carDiag.meshes = meshes;
+  if (carDiag.size.length() < .3 || meshes === 0) {
+    carDiag.ok = false;
+    UI.toast(`Модель «${carById(S.carId).name}» не содержит видимой геометрии (${meshes} мешей). Проверь файл или выбери другую машину.`, 'err');
+    updateViewInfo();
+    return;
+  }
+  tmpV.copy(tmpC).sub(carRoot.position); tmpV.y = 0;
+  if (tmpV.length() > 2.0) {
+    carInner.position.x -= tmpV.x;
+    carInner.position.z -= tmpV.z;
+    UI.toast(`Кузов был смещён от центра модели на ${tmpV.length().toFixed(1)} м — выровнял автоматически.`, 'warn');
+  }
+  carInner.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
+  carDiag.ok = true; verified = true;
+  updateViewInfo();
+}
+
 /* ---------- заезд ---------- */
 async function startDrive() {
   AUD.unlock();
@@ -357,7 +388,7 @@ async function startDrive() {
     PH.buildStatic(mapInfo.root, mapCfg, gy);
     PH.createVehicle(tune, S.spawn);
     buildCarModel();
-    autoOffsetDone = false; stuckTimer = 0;
+    autoOffsetDone = false; stuckTimer = 0; verified = false; tractionT = 0; flips = 0;
 
     TRF.clearTraffic(); TRF.buildCurves(S.mapId);
     checkpoints = mapCfg.checkpoints || [];
@@ -375,6 +406,7 @@ async function startDrive() {
       else UI.toast('Для гонки нужен круг: проедь трассу и нажми K дважды. Пока — свободная езда.', 'warn');
     }
     if (PH.triSkipped) UI.toast(`Коллизии карты упрощены: ${PH.triSkipped} мешей вне лимита полигонов.`, 'warn');
+    if (!PH.calibOk) UI.toast('Калибровка тяги не удалась — включена авто-коррекция знака при первом газе.', 'warn');
     document.getElementById('boot').hidden = true;
     const st = WLD.mapStats();
     UI.toast(`Город ${st.dims[0].toFixed(0)}×${st.dims[2].toFixed(0)} м, дорога y=${gy.toFixed(1)}, просвет ${found.clearance.toFixed(0)} м`, 'ok');
@@ -419,6 +451,7 @@ function buildCarModel() {
   model.position.set(-center.x, -box.min.y, -center.z);
   carInner.add(model);
   carRoot.add(carInner);
+  carRoot.visible = true; carInner.visible = true; model.visible = true;
   W.scene.add(carRoot);
 
   wheelBase = {};
@@ -438,6 +471,7 @@ function rebuildCarModel() {
   carMeta = carEntry.meta;
   fitCarModel();
   buildCarModel();
+  verified = false;
   if (PH.chassis) PH.createVehicle(tune, { pos: [carRoot.position.x, carRoot.position.y, carRoot.position.z], yaw: ED.currentYaw() });
   updateViewInfo();
 }
@@ -449,10 +483,12 @@ function applyCarTransform() {
 }
 function updateViewInfo() {
   const r = WLD.roadInfo(), st = WLD.mapStats();
+  const sz = carDiag.ok ? `${carDiag.size.x.toFixed(1)}×${carDiag.size.y.toFixed(1)}×${carDiag.size.z.toFixed(1)}` : 'нет геометрии';
   WLD.setViewInfo(
-    `КАРТА <b>${st.dims[0].toFixed(0)}×${st.dims[2].toFixed(0)}</b> м · масштаб <b>×${st.scale.toFixed(2)}</b><br>` +
+    `КАРТА <b>${st.dims[0].toFixed(0)}×${st.dims[2].toFixed(0)}</b> м · ×${st.scale.toFixed(2)}<br>` +
     `ДОРОГА y=<b>${S.groundY.toFixed(1)}</b> · просвет <b>${r.clearance.toFixed(0)}</b> м<br>` +
-    `МАШИНА <b>${carLen.toFixed(2)}</b> м · мешей <b>${st.meshes}</b>`);
+    `КУЗОВ <b>${sz}</b> м · мешей <b>${carDiag.meshes}</b><br>` +
+    `КОЛЁСА <b>${PH.diag.grounded}/4</b> · тяга <b>${PH.sign.engine > 0 ? '+' : '−'}</b>${PH.calibOk ? '' : ' (авто)'}`);
 }
 function liftToRoad() {
   if (!carRoot || !PH.chassis) return;
@@ -484,7 +520,7 @@ function respawn() {
   if (!PH.chassis) return;
   PH.resetVehicle(S.spawn);
   WLD.snapCamera(S.spawn.pos, S.spawn.yaw);
-  S.telemetry.damage = 0; stuckTimer = 0;
+  S.telemetry.damage = 0; stuckTimer = 0; tractionT = 0;
   if (S.run.active) { S.run.time += 3; UI.toast('Респавн: +3 секунды штрафа', 'warn'); }
   if (S.phase === 'crash' || S.phase === 'results') UI.phase('drive');
   clearInput();
@@ -531,6 +567,7 @@ function loop(t) {
   if (carRoot) {
     UI.updateHUD();
     WLD.drawMini(carRoot.position, fwd, checkpoints, S.run.cp, TRF.trafficPositions(), TRF.curves);
+    if (W.frame % 20 === 0) updateViewInfo();
   }
   WLD.render();
 }
@@ -539,11 +576,27 @@ function syncCar(dt) {
   carRoot.position.set(st.position.x, st.position.y, st.position.z);
   carRoot.quaternion.set(st.quaternion.x, st.quaternion.y, st.quaternion.z, st.quaternion.w);
 
+  if (!verified && (S.telemetry.grounded >= 3 || performance.now() - last > 1500)) verifyCar();
+
   if (!autoOffsetDone && S.telemetry.grounded >= 3) {
     autoOffsetDone = true;
     const measured = PH.contactY - st.position.y;
     if (Math.abs(measured) > .05 && Math.abs(measured) < 3) { PH.restHeight = -measured; applyCarTransform(); }
   }
+
+  /* Авто-коррекция знака тяги: газ есть, колёса на земле, а машина стоит — инвертируем. */
+  if (CTRL.throttle > .5 && S.telemetry.grounded >= 2 && S.telemetry.speed < .6) {
+    tractionT += dt;
+    if (tractionT > 1.1 && flips < 2) {
+      flips++; tractionT = 0;
+      const s = PH.flipEngineSign();
+      UI.toast(`Газ не тянул — инвертировал знак двигателя (${s > 0 ? '+' : '−'}, попытка ${flips}). Жми W ещё раз.`, 'warn');
+    } else if (tractionT > 3 && flips >= 2) {
+      tractionT = 0;
+      UI.toast('Машина упирается в геометрию: нажми НА ДОРОГУ (F) или ЦЕНТР — спавн мог попасть в стену.', 'err');
+    }
+  } else tractionT = 0;
+
   const infos = PH.wheelTransforms();
   if (infos && wheelBase) {
     const axis = tune.wheelAxis || 'x';
