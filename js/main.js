@@ -13,6 +13,15 @@ import { initRadio, addFilesAsTracks, togglePanel as toggleRadio, openPanel as o
 import * as TEX from './textures.js';
 
 const W = WLD.W;
+
+/* Слой совместимости: если на сервере остался старый physics.js, дочиняем недостающее,
+   чтобы игра не падала, а честно работала в совместимом режиме. */
+const LEGACY_PHYSICS = !PH.diag;
+PH.diag = PH.diag || { grounded: 0, contact: false, fwdSpeed: 0, latSpeed: 0 };
+PH.sign = PH.sign || { engine: 1, gain: 1, steer: 1 };
+PH.flipEngineSign = PH.flipEngineSign || function () { PH.sign.engine *= -1; return PH.sign.engine; };
+if (PH.calibOk === undefined) PH.calibOk = true;
+
 let carRoot = null, carInner = null, carMeta = null, wheelBase = null, carEntry = null, carLen = 4.4;
 let checkpoints = [], mapInfo = null, tune = null;
 let last = performance.now(), hintTimer = 0, autoOffsetDone = false, stuckTimer = 0;
@@ -406,7 +415,8 @@ async function startDrive() {
       else UI.toast('Для гонки нужен круг: проедь трассу и нажми K дважды. Пока — свободная езда.', 'warn');
     }
     if (PH.triSkipped) UI.toast(`Коллизии карты упрощены: ${PH.triSkipped} мешей вне лимита полигонов.`, 'warn');
-    if (!PH.calibOk) UI.toast('Калибровка тяги не удалась — включена авто-коррекция знака при первом газе.', 'warn');
+    if (LEGACY_PHYSICS) UI.toast('physics.js на сервере устарел — включён совместимый режим. Замени js/physics.js на свежий для точной калибровки тяги.', 'warn');
+    else if (!PH.calibOk) UI.toast('Калибровка тяги не удалась — включена авто-коррекция знака при первом газе.', 'warn');
     document.getElementById('boot').hidden = true;
     const st = WLD.mapStats();
     UI.toast(`Город ${st.dims[0].toFixed(0)}×${st.dims[2].toFixed(0)} м, дорога y=${gy.toFixed(1)}, просвет ${found.clearance.toFixed(0)} м`, 'ok');
@@ -483,12 +493,14 @@ function applyCarTransform() {
 }
 function updateViewInfo() {
   const r = WLD.roadInfo(), st = WLD.mapStats();
+  const grounded = PH.diag?.grounded ?? S.telemetry.grounded ?? 0;
+  const sign = PH.sign?.engine ?? 1;
   const sz = carDiag.ok ? `${carDiag.size.x.toFixed(1)}×${carDiag.size.y.toFixed(1)}×${carDiag.size.z.toFixed(1)}` : 'нет геометрии';
   WLD.setViewInfo(
-    `КАРТА <b>${st.dims[0].toFixed(0)}×${st.dims[2].toFixed(0)}</b> м · ×${st.scale.toFixed(2)}<br>` +
+    `КАРТА <b>${st.dims[0].toFixed(0)}×${st.dims[2].toFixed(0)}</b> м · ×${st.scale.toFixed(2)}${LEGACY_PHYSICS ? ' · <b style="color:#ffb347">LEGACY</b>' : ''}<br>` +
     `ДОРОГА y=<b>${S.groundY.toFixed(1)}</b> · просвет <b>${r.clearance.toFixed(0)}</b> м<br>` +
     `КУЗОВ <b>${sz}</b> м · мешей <b>${carDiag.meshes}</b><br>` +
-    `КОЛЁСА <b>${PH.diag.grounded}/4</b> · тяга <b>${PH.sign.engine > 0 ? '+' : '−'}</b>${PH.calibOk ? '' : ' (авто)'}`);
+    `КОЛЁСА <b>${grounded}/4</b> · тяга <b>${sign > 0 ? '+' : '−'}</b>${PH.calibOk ? '' : ' (авто)'}`);
 }
 function liftToRoad() {
   if (!carRoot || !PH.chassis) return;
