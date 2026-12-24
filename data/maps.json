@@ -2,7 +2,7 @@
   "defaults": { "scale": 1, "groundY": null, "size": 420, "collision": true,
     "env": { "fog": "#0a1020", "density": 0.0055, "sky": "#0b1430", "moon": 1.05 } },
   "maps": [
-    { "id": "port", "name": "ПОРТ-7", "tag": "Склады и краны", "file": "assets/models/maps/port.glb",
+    { "id": "port", "name": "Suzuka Circuit", "tag": "Кольцевая", "file": "assets/models/maps/suzuka_circuit.glb",
       "size": 500, "spawn": { "pos": [0, 0, 0], "yaw": 0 }, "routes": [], "checkpoints": [],
       "env": { "fog": "#08131c", "density": 0.006, "sky": "#08202e", "moon": 0.9 } },
     { "id": "serpantin", "name": "СЕРПАНТИН", "tag": "Горная дорога", "file": "assets/models/maps/serpantin.glb",
