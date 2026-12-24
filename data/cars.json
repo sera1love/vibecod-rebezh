@@ -1,0 +1,29 @@
+{
+  "defaults": {
+    "scale": 1, "yaw": 0, "yOffset": 0, "wheelbase": 2.6, "track": 1.62, "wheelRadius": 0.34,
+    "mass": 1250, "power": 6400, "grip": 2.6, "steer": 0.52, "suspension": 0.34, "stiffness": 38,
+    "drive": "rwd", "topSpeed": 58, "paint": "#c81e3c", "wheelAxis": "x"
+  },
+  "cars": [
+    { "id": "siluet", "name": "Silvia S13", "tag": "Спорткупе", "file": "assets/models/cars/1990 Nissan Silvia Ks Dia Selection (S13).glb",
+      "paintTex": "assets/textures/cars/siluet_paint.jpg",
+      "specs": ["320 л.с.", "1280 кг", "RWD"], "tune": { "power": 7200, "mass": 1280, "topSpeed": 66, "grip": 2.9 } },
+    { "id": "vector", "name": "ВЕКТОР GT", "tag": "Хот-хэтч", "file": "assets/models/cars/vector.glb",
+      "specs": ["240 л.с.", "1180 кг", "FWD"], "tune": { "drive": "fwd", "power": 5600, "mass": 1180, "topSpeed": 54, "grip": 2.5, "wheelbase": 2.5 } },
+    { "id": "taiga", "name": "ТАЙГА 4×4", "tag": "Внедорожник", "file": "assets/models/cars/taiga.glb",
+      "specs": ["210 л.с.", "1980 кг", "AWD"], "tune": { "drive": "awd", "power": 6000, "mass": 1980, "topSpeed": 44, "grip": 2.3, "wheelRadius": 0.44, "suspension": 0.5, "stiffness": 30, "track": 1.78, "wheelbase": 2.85 } },
+    { "id": "bulvar", "name": "БУЛЬВАР 500", "tag": "Седан", "file": "assets/models/cars/bulvar.glb",
+      "specs": ["190 л.с.", "1520 кг", "RWD"], "tune": { "power": 5200, "mass": 1520, "topSpeed": 50, "grip": 2.4, "wheelbase": 2.8 } },
+    { "id": "sprint", "name": "СПРИНТ RS", "tag": "Ралли-хэтч", "file": "assets/models/cars/sprint.glb",
+      "specs": ["300 л.с.", "1320 кг", "AWD"], "tune": { "drive": "awd", "power": 7000, "mass": 1320, "topSpeed": 58, "grip": 3.0, "suspension": 0.42, "stiffness": 34 } },
+    { "id": "tyagach", "name": "ТЯГАЧ М-7", "tag": "Пикап", "file": "assets/models/cars/tyagach.glb",
+      "specs": ["260 л.с.", "2350 кг", "RWD"], "tune": { "power": 6200, "mass": 2350, "topSpeed": 42, "grip": 2.2, "wheelRadius": 0.42, "track": 1.8, "wheelbase": 3.3, "suspension": 0.46 } },
+    { "id": "neon", "name": "НЕОН RX", "tag": "Дрифт-купе", "file": "assets/models/cars/neon.glb",
+      "specs": ["350 л.с.", "1240 кг", "RWD"], "tune": { "power": 8200, "mass": 1240, "topSpeed": 62, "grip": 2.15, "steer": 0.62 } },
+    { "id": "demo-gt", "name": "DEMO GT", "tag": "Демо-модель · CDN", "demo": true,
+      "file": "https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/ferrari.glb",
+      "specs": ["480 л.с.", "1300 кг", "RWD"],
+      "tune": { "power": 7800, "mass": 1300, "topSpeed": 70, "grip": 3.0, "wheelbase": 2.7, "track": 1.66, "wheelRadius": 0.35, "paint": "#d21f3c" },
+      "note": "Реальная модель ferrari.glb из примеров three.js: колёса названы wheel_fl/fr/rl/rr, кузов — body." }
+  ]
+}

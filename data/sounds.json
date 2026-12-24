@@ -1,0 +1,24 @@
+{
+  "_help": "Файлы необязательные. Нет файла — звук синтезируется. Можно перетащить аудио прямо на строку в панели ЗВУКИ.",
+  "fallbackSynth": true,
+  "engineSample": { "rpmMin": 900, "rpmMax": 7000, "rateMin": 0.55, "rateMax": 2.4 },
+  "sounds": {
+    "engine":     { "file": "assets/audio/engine.wav",     "label": "Двигатель (луп)", "loop": true },
+    "skid":       { "file": "assets/audio/skid.wav",       "label": "Визг шин (луп)",  "loop": true },
+    "horn":       { "file": "assets/audio/horn.wav",       "label": "Клаксон (H)" },
+    "impact":     { "file": "assets/audio/impact.wav",     "label": "Удар" },
+    "crash":      { "file": "assets/audio/crash.wav",      "label": "Авария" },
+    "checkpoint": { "file": "assets/audio/checkpoint.wav", "label": "Чекпоинт" },
+    "finish":     { "file": "assets/audio/finish.wav",     "label": "Финиш" },
+    "click":      { "file": "assets/audio/click.wav",      "label": "Клик интерфейса" },
+    "save":       { "file": "assets/audio/save.wav",       "label": "Сохранение" },
+    "error":      { "file": "assets/audio/error.wav",      "label": "Ошибка" }
+  },
+  "radio": {
+    "station": "АСФАЛЬТ FM 88.8",
+    "tracks": [
+      { "title": "Night Drive", "artist": "Твой исполнитель", "file": "assets/audio/radio/night-drive.mp3" },
+      { "title": "Sodium Lights", "artist": "Твой исполнитель", "file": "assets/audio/radio/sodium-lights.mp3" }
+    ]
+  }
+}

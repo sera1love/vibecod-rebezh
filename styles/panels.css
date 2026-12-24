@@ -1,0 +1,83 @@
+/* Радио, звуки и текстуры — надстройки над main.css */
+.pscrim{position:fixed;inset:0;z-index:51;background:rgba(3,6,12,.66);backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:opacity .3s}
+body.radio-open #radioScrim,body.tex-open #texScrim{opacity:1;pointer-events:auto}
+.side-panel{position:fixed;top:0;right:0;bottom:0;z-index:52;width:min(430px,100vw);overflow-y:auto;padding:20px 20px 44px;
+ background:linear-gradient(200deg,rgba(18,26,44,.98),rgba(7,11,20,.99));border-left:1px solid rgba(255,179,71,.35);
+ box-shadow:-30px 0 80px rgba(0,0,0,.6);transform:translateX(105%);transition:transform .38s cubic-bezier(.2,.9,.25,1)}
+.side-panel.wide{width:min(520px,100vw)}
+body.radio-open #radioPanel,body.tex-open #texPanel{transform:none}
+.phead{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.phead h3{font-family:var(--disp);font-weight:400;font-size:16px;letter-spacing:.14em;color:var(--sodium)}
+.phead2{display:flex;align-items:center;justify-content:space-between;margin:18px 0 9px}
+.phead2 h4{font-family:var(--disp);font-weight:400;font-size:12px;letter-spacing:.16em;color:var(--warm)}
+.mini-btn{font-size:10px;font-weight:800;letter-spacing:.08em;padding:8px 11px;border-radius:9px;border:1px solid var(--line);cursor:pointer;color:var(--hud)}
+.mini-btn:hover{border-color:var(--hud);background:rgba(53,224,255,.1)}
+.station{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:14px;padding:11px 13px;background:rgba(10,16,28,.6)}
+.station .freq{font-family:var(--disp);font-size:12px;letter-spacing:.1em;color:var(--sodium);white-space:nowrap}
+.station canvas{flex:1;height:46px;width:100%}
+.now{margin:14px 0 8px;text-align:center}
+.now b{display:block;font-family:var(--disp);font-size:16px;letter-spacing:.04em;color:var(--warm);line-height:1.3}
+.now i{display:block;font-style:normal;font-size:11.5px;color:var(--mut);margin-top:3px}
+.times{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--mut);margin-top:-4px}
+.transport{display:flex;gap:8px;justify-content:center;align-items:center;margin:12px 0 16px}
+.tbtn2{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);display:grid;place-items:center;position:relative;
+ background:rgba(20,30,52,.6);color:var(--ink);transition:.16s}
+.tbtn2 svg{width:18px;height:18px}
+.tbtn2:hover{border-color:var(--hud);color:var(--hud);transform:translateY(-2px)}
+.tbtn2.main{width:58px;height:58px;border-radius:50%;border:none;color:#12080a;background:linear-gradient(135deg,var(--sodium),var(--tail));box-shadow:0 8px 26px rgba(255,138,61,.4)}
+.tbtn2.main svg{width:24px;height:24px}
+.tbtn2.on{border-color:var(--sodium);color:var(--sodium);box-shadow:0 0 16px rgba(255,179,71,.25)}
+.tbtn2 b{position:absolute;bottom:3px;right:5px;font-family:var(--mono);font-size:9px}
+.prow{margin:12px 0}
+.prow label{display:block;font-size:10px;font-weight:800;letter-spacing:.14em;color:var(--mut);margin-bottom:5px}
+.rrow{display:grid;grid-template-columns:26px 1fr 34px 26px;gap:8px;align-items:center;padding:9px 11px;border-radius:11px;
+ border:1px solid transparent;background:rgba(10,16,28,.5);margin-bottom:6px;transition:.15s}
+.rrow:hover{border-color:var(--line)}
+.rrow.on{border-color:var(--sodium);background:rgba(255,179,71,.08)}
+.rrow .num{font-family:var(--mono);font-size:10px;color:var(--mut)}
+.rrow .meta b{display:block;font-size:12px;font-weight:700;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rrow .meta i{display:block;font-style:normal;font-size:10px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rrow .rp,.rrow .rx{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:var(--mut);border:1px solid transparent}
+.rrow .rp svg{width:13px;height:13px}
+.rrow .rp:hover{color:var(--sodium);border-color:rgba(255,179,71,.5)}
+.rrow .rx:hover{color:var(--tail);border-color:rgba(255,59,48,.5)}
+.pempty{border:1px dashed var(--line);border-radius:13px;padding:16px;font-size:12px;color:var(--mut);line-height:1.6;text-align:center;margin:10px 0}
+
+#radioHud{position:fixed;left:20px;top:262px;z-index:21;display:none;align-items:center;gap:9px;padding:8px 11px;border-radius:13px;
+ background:var(--surface);border:1px solid var(--line);max-width:280px;pointer-events:auto;cursor:default}
+body.phase-drive #radioHud,body.phase-pause #radioHud{display:flex}
+#radioHud.playing{border-color:rgba(255,179,71,.5);box-shadow:0 0 22px rgba(255,179,71,.15)}
+#radioHud canvas{width:52px;height:26px;flex:none}
+#radioHud .rh-txt{min-width:0;flex:1}
+#radioHud b{display:block;font-family:var(--ui);font-size:11px;font-weight:800;color:var(--warm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#radioHud i{display:block;font-style:normal;font-size:9.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#radioHud button{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--mut);border:1px solid var(--line);flex:none}
+#radioHud button svg{width:12px;height:12px}
+#radioHud button:hover{color:var(--sodium);border-color:var(--sodium)}
+@media(max-width:900px){#radioHud{top:200px;left:16px;max-width:210px}}
+
+.sndrow{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:10px 12px;border-radius:12px;
+ border:1px solid var(--line);background:rgba(10,16,28,.55);margin-bottom:7px}
+.sndrow.file{border-color:rgba(61,220,132,.4)}
+.sndrow .sn{font-size:12px;font-weight:800}
+.sndrow .sp{font-family:var(--mono);font-size:9.5px;color:var(--mut);word-break:break-all;margin-top:3px}
+.sndrow .ss{font-family:var(--mono);font-size:9.5px;margin-top:3px}
+.sndrow.file .ss{color:var(--ok)}
+.sndrow.synth .ss{color:var(--sodium)}
+.sndrow label,.sndrow button{font-size:10px;font-weight:800;padding:7px 9px;border-radius:8px;border:1px solid var(--line);cursor:pointer;white-space:nowrap}
+.sndrow label:hover,.sndrow button:hover{border-color:var(--hud);color:var(--hud)}
+
+.texrow{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:9px;background:rgba(10,16,28,.55);transition:.18s}
+.texrow:hover{border-color:rgba(53,224,255,.5)}
+.texrow .tname b{font-family:var(--mono);font-size:12px;color:var(--warm);word-break:break-all}
+.texrow .tname i{display:block;font-style:normal;font-size:10px;color:var(--mut);margin-top:2px}
+.slots{display:flex;gap:6px;flex-wrap:wrap;margin:9px 0}
+.slot{font-size:9.5px;font-weight:800;letter-spacing:.06em;padding:7px 10px;border-radius:8px;border:1px dashed var(--line);color:var(--mut);transition:.15s}
+.slot:hover{border-style:solid;border-color:var(--hud);color:var(--hud);background:rgba(53,224,255,.08)}
+.slot.on{border-style:solid;border-color:var(--ok);color:var(--ok);background:rgba(61,220,132,.1)}
+.trepeat{display:grid;grid-template-columns:auto 1fr;gap:5px 9px;align-items:center;margin-top:8px}
+.trepeat label{font-size:9px;font-weight:800;letter-spacing:.1em;color:var(--mut);white-space:nowrap}
+.trepeat label b{font-family:var(--mono);color:var(--hud)}
+.trepeat .flip{grid-column:1/-1;justify-self:start;font-size:9.5px;font-weight:800;padding:6px 10px;border-radius:8px;border:1px solid var(--line);color:var(--mut)}
+.trepeat .flip.on{border-color:var(--sodium);color:var(--sodium)}
+#texPanel .seg{margin-bottom:12px}
