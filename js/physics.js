@@ -2,8 +2,13 @@ import * as CANNON from 'cannon-es';
 import * as THREE from 'three';
 import { S, bus } from './state.js';
 
-export const PH = { world: null, vehicle: null, chassis: null, ground: null, mapBody: null, sign: { engine: -1, gain: 1, steer: 1 }, steerCur: 0, triCount: 0, triSkipped: 0, restHeight: .65, contactY: 0 };
-const V = new CANNON.Vec3();
+export const PH = {
+  world: null, vehicle: null, chassis: null, ground: null, mapBody: null,
+  sign: { engine: 1, gain: 1, steer: 1 },
+  steerCur: 0, triCount: 0, triSkipped: 0, restHeight: .65, contactY: 0,
+  calibOk: false,
+  diag: { grounded: 0, contact: false, fwdSpeed: 0, latSpeed: 0 }
+};
 
 export function initPhysics() {
   const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
@@ -52,27 +57,37 @@ function buildVehicle(world, t, pos, yaw) {
   return { vehicle, chassis };
 }
 
-/* Калибровка знаков и единиц движка — чтобы не зависеть от соглашений библиотеки. */
+/* Калибровка: шасси ставится ТАК, чтобы колёса касались пола, иначе знак тяги не определить. */
 function calibrate() {
   const w = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
   w.broadphase = new CANNON.NaiveBroadphase();
   w.addBody(new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(120, 1, 120)), position: new CANNON.Vec3(0, -1, 0) }));
   const t = { mass: 1200, wheelbase: 2.6, track: 1.62, wheelRadius: .34, grip: 2.6, suspension: .34, stiffness: 38 };
-  const { vehicle, chassis } = buildVehicle(w, t, [0, 1.1, 0], 0);
-  for (let i = 0; i < 24; i++) w.step(1 / 60);
+  const restY = t.suspension + t.wheelRadius - .03;
+  const { vehicle, chassis } = buildVehicle(w, t, [0, restY, 0], 0);
+  for (let i = 0; i < 45; i++) w.step(1 / 60);
+  const grounded = vehicle.wheelInfos.filter(x => x.isInContact).length;
   const z0 = chassis.velocity.z;
-  for (let i = 0; i < 30; i++) { vehicle.applyEngineForce(1000, 2); vehicle.applyEngineForce(1000, 3); w.step(1 / 60); }
+  for (let i = 0; i < 45; i++) { vehicle.applyEngineForce(1200, 2); vehicle.applyEngineForce(1200, 3); w.step(1 / 60); }
   const dz = chassis.velocity.z - z0;
-  const engine = dz >= 0 ? 1 : -1;
-  const expected = (2000 / 1200) * .5;
-  const gain = Math.abs(dz) > 1e-4 ? Math.min(4, Math.max(.02, expected / Math.abs(dz))) : 1;
-  for (let i = 0; i < 45; i++) {
-    vehicle.applyEngineForce(1400 * engine, 2); vehicle.applyEngineForce(1400 * engine, 3);
-    vehicle.setSteeringValue(.35, 0); vehicle.setSteeringValue(.35, 1);
-    w.step(1 / 60);
+  let engine = 1, gain = 1, ok = false;
+  if (grounded > 0 && Math.abs(dz) > 1e-3) {
+    engine = dz > 0 ? 1 : -1;
+    const expected = (2400 / 1200) * (45 / 60);
+    gain = Math.min(4, Math.max(.05, expected / Math.abs(dz)));
+    ok = true;
   }
-  const steer = chassis.angularVelocity.y >= 0 ? 1 : -1;
+  let steer = 1;
+  if (ok) {
+    for (let i = 0; i < 45; i++) {
+      vehicle.applyEngineForce(1400 * engine, 2); vehicle.applyEngineForce(1400 * engine, 3);
+      vehicle.setSteeringValue(.35, 0); vehicle.setSteeringValue(.35, 1);
+      w.step(1 / 60);
+    }
+    steer = chassis.angularVelocity.y >= 0 ? 1 : -1;
+  }
   vehicle.removeFromWorld(w);
+  PH.calibOk = ok;
   return { engine, gain, steer };
 }
 
@@ -137,6 +152,7 @@ export function resetVehicle(spawn) {
   PH.steerCur = 0;
   for (let i = 0; i < 4; i++) { PH.vehicle.setBrake(0, i); PH.vehicle.applyEngineForce(0, i); PH.vehicle.setSteeringValue(0, i); }
 }
+export function flipEngineSign() { PH.sign.engine *= -1; return PH.sign.engine; }
 
 const fwd = new CANNON.Vec3(), side = new CANNON.Vec3();
 export function applyControls(ctrl, dt, tune) {
@@ -171,32 +187,33 @@ export function applyControls(ctrl, dt, tune) {
   for (let i = 0; i < 4; i++) v.applyEngineForce(driven.includes(i) ? per : 0, i);
 
   if (braking > 0) {
-    const bf = -Math.sign(fwdSpeed) * braking * tune.mass * 7.5 * PH.sign.engine * PH.sign.gain / 4;
+    const bf = -Math.sign(fwdSpeed || 1) * braking * tune.mass * 7.5 * PH.sign.engine * PH.sign.gain / 4;
     for (let i = 0; i < 4; i++) v.applyEngineForce((driven.includes(i) ? per : 0) + bf, i);
   }
   const grip = tune.grip * S.live.grip;
   for (let i = 0; i < 4; i++) v.wheelInfos[i].frictionSlip = grip;
   if (ctrl.handbrake) {
     v.wheelInfos[2].frictionSlip = grip * .34; v.wheelInfos[3].frictionSlip = grip * .34;
-    const hb = -Math.sign(fwdSpeed) * tune.mass * 5.5 * PH.sign.engine * PH.sign.gain / 2;
+    const hb = -Math.sign(fwdSpeed || 1) * tune.mass * 5.5 * PH.sign.engine * PH.sign.gain / 2;
     v.applyEngineForce(hb, 2); v.applyEngineForce(hb, 3);
   }
 
-  // аэро: сопротивление и прижимная сила
   const k = power / (top * top);
   ch.applyForce(new CANNON.Vec3(-ch.velocity.x * k * Math.abs(ch.velocity.x), 0, -ch.velocity.z * k * Math.abs(ch.velocity.z)), ch.position);
   ch.applyForce(new CANNON.Vec3(0, -Math.min(speed * speed * 1.6, 4200), 0), ch.position);
-  // мягкая стабилизация от переворота
   const up = new CANNON.Vec3(0, 1, 0); ch.vectorToWorldFrame(up, up);
   if (up.y < .55 && speed < 6) ch.applyTorque(new CANNON.Vec3(-up.z * tune.mass * 2.2, 0, up.x * tune.mass * 2.2));
+
+  let grounded = 0, contact = 0;
+  for (const w of v.wheelInfos) if (w.isInContact) { grounded++; contact += w.raycastResult.hitPointWorld.y; }
+  PH.contactY = grounded ? contact / grounded : ch.position.y - PH.restHeight;
+  PH.diag.grounded = grounded; PH.diag.contact = grounded > 0;
+  PH.diag.fwdSpeed = fwdSpeed; PH.diag.latSpeed = latSpeed;
 
   S.telemetry.speed = speed;
   S.telemetry.kmh = speed * 3.6;
   S.telemetry.slip = Math.min(1, (latSpeed / 9) + (ctrl.handbrake && speed > 4 ? .45 : 0));
-  let grounded = 0, contact = 0;
-  for (const w of v.wheelInfos) { if (w.isInContact) { grounded++; contact += w.raycastResult.hitPointWorld.y; } }
   S.telemetry.grounded = grounded;
-  PH.contactY = grounded ? contact / grounded : ch.position.y - PH.restHeight;
   const gearCount = 6, band = top / gearCount;
   const g = Math.min(gearCount - 1, Math.floor(Math.abs(fwdSpeed) / band));
   S.telemetry.gear = fwdSpeed < -.6 ? 'R' : (speed < .4 && ctrl.throttle < .05 ? 'N' : String(g + 1));
@@ -212,6 +229,6 @@ export function chassisState() {
 }
 export function forwardVector(out) {
   const ch = PH.chassis; if (!ch) return out.set(0, 0, 1);
-  ch.vectorToWorldFrame(new CANNON.Vec3(0, 0, 1), V);
-  return out.set(V.x, V.y, V.z).normalize();
+  ch.vectorToWorldFrame(new CANNON.Vec3(0, 0, 1), fwd);
+  return out.set(fwd.x, fwd.y, fwd.z).normalize();
 }
