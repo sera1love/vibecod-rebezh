@@ -27,17 +27,18 @@ function fatal(e) {
   document.getElementById('fatal').hidden = false;
   document.getElementById('fatalMsg').textContent = String(e?.message || e);
 }
+const bootMsg = t => { const el = document.getElementById('bootMsg'); if (el) el.textContent = t; };
 
 (async function boot() {
   try {
-    document.getElementById('bootMsg').textContent = 'ядро рендера…';
+    bootMsg('ядро рендера…');
     WLD.initWorld(document.getElementById('gl'));
     A.initAssets(W.renderer);
-    document.getElementById('bootMsg').textContent = 'физика подвески…';
+    bootMsg('физика подвески…');
     PH.initPhysics();
-    document.getElementById('bootMsg').textContent = 'конфигурация…';
+    bootMsg('конфигурация…');
     await loadConfig();
-    document.getElementById('bootMsg').textContent = 'проверка файлов моделей…';
+    bootMsg('проверка файлов моделей…');
     await A.probeAll();
     initEffects();
     UI.initUI(handlers);
@@ -51,7 +52,9 @@ function fatal(e) {
       setSpawn: () => handlers.spawn(),
       lift: () => liftToRoad(),
       center: () => toMapCenter(),
-      ground: y => { PH.moveGround(y); S.groundY = y; patchMap(S.mapId, { groundY: y }); },
+      ground: y => { PH.moveGround(y); S.groundY = y; patchMap(S.mapId, { groundY: y }); updateViewInfo(); },
+      scalePreview: s => previewScale(s),
+      scale: s => applyScale(s),
       traffic: n => handlers.traffic(n),
       quality: q => handlers.quality(q),
       camera: c => handlers.camera(c),
@@ -251,8 +254,7 @@ const handlers = {
       UI.toast(r.msg, r.ok ? 'ok' : 'err');
       if (r.ok) {
         AUD.sfx.save();
-        saveLocal('fit_' + id, false);
-        if (kind === 'car' && id === S.carId && carRoot) { fitCarModel(); rebuildCarModel(); }
+        if (kind === 'car') { saveLocal('fit_' + id, false); if (id === S.carId && carRoot) { rebuildCarModel(); } }
       }
     } catch (e) { console.error(e); UI.toast('Не удалось разобрать файл: ' + (e.message || e), 'err'); }
     UI.renderGarage(); UI.renderAssets();
@@ -300,7 +302,7 @@ const handlers = {
   spawn: () => { if (carRoot) UI.toast(ED.setSpawnHere(carRoot.position, ED.currentYaw()).msg, 'ok'); }
 };
 
-/* ---------- авто-подгонка машины под реальные размеры ---------- */
+/* ---------- авто-подгонка машины ---------- */
 function fitCarModel() {
   const car = carById(S.carId);
   const size = carMeta?.size;
@@ -308,8 +310,7 @@ function fitCarModel() {
   const length = Math.max(size.x, size.z), width = Math.min(size.x, size.z);
   if (!(length > .001)) { tune = tuneFor(S.carId); return; }
   const explicit = Object.assign({}, car?.tune || {}, local('tune_' + S.carId, {}));
-  const TARGET = 4.4;
-  const fit = {};
+  const TARGET = 4.4, fit = {};
   if (!('scale' in explicit)) fit.scale = (length >= 2.8 && length <= 7.2) ? 1 : +(TARGET / length).toFixed(4);
   const sc = fit.scale ?? explicit.scale ?? 1;
   const L = length * sc, Wd = width * sc;
@@ -331,7 +332,7 @@ async function startDrive() {
   const miss = A.missingReport(S.carId, S.mapId);
   if (miss.length) { UI.toast(miss.join(' | '), 'err'); UI.renderAssets(); UI.openDiag(); AUD.sfx.error(); return; }
   document.getElementById('boot').hidden = false;
-  document.getElementById('bootMsg').textContent = 'загрузка моделей…';
+  bootMsg('загрузка моделей…');
   try {
     const mapCfg = mapData(S.mapId);
     const mapEntry = await A.loadMap(S.mapId);
@@ -342,11 +343,15 @@ async function startDrive() {
     mapInfo = WLD.attachMap(A.cloneScene(mapEntry), mapCfg);
     WLD.setEnvironment(mapCfg.env);
 
-    document.getElementById('bootMsg').textContent = 'поиск дороги…';
+    bootMsg('поиск дороги внутри города…');
+    await new Promise(r => setTimeout(r, 0));
     const found = WLD.findSpawnAndGround(mapInfo.root, mapCfg);
-    const gy = mapCfg.groundY != null ? mapCfg.groundY : found.groundY;
+    const gy = found.groundY;
     S.groundY = gy; WLD.setGroundY(gy);
-    S.spawn = { pos: [found.spawn.pos[0], gy + 1.3, found.spawn.pos[2]], yaw: mapCfg.spawn?.yaw ?? found.spawn.yaw };
+    S.spawn = { pos: found.spawn.pos, yaw: found.spawn.yaw };
+
+    bootMsg('строю план города для миникарты…');
+    await WLD.bakeMinimap(mapInfo.root, p => bootMsg(`план города… ${Math.round(p * 100)}%`));
 
     TEX.attachMap(mapInfo.root, S.mapId);
     PH.buildStatic(mapInfo.root, mapCfg, gy);
@@ -371,13 +376,37 @@ async function startDrive() {
     }
     if (PH.triSkipped) UI.toast(`Коллизии карты упрощены: ${PH.triSkipped} мешей вне лимита полигонов.`, 'warn');
     document.getElementById('boot').hidden = true;
-    UI.toast(`Дорога найдена: y=${gy.toFixed(1)}, просвет ${found.clearance.toFixed(0)} м · ${carById(S.carId).name}`, 'ok');
+    const st = WLD.mapStats();
+    UI.toast(`Город ${st.dims[0].toFixed(0)}×${st.dims[2].toFixed(0)} м, дорога y=${gy.toFixed(1)}, просвет ${found.clearance.toFixed(0)} м`, 'ok');
   } catch (e) {
     console.error(e);
     document.getElementById('boot').hidden = true;
     UI.toast(String(e.message || e), 'err');
     UI.renderAssets(); UI.openDiag(); UI.phase('garage');
   }
+}
+function previewScale(s) {
+  if (!W.mapRoot) return;
+  W.mapRoot.scale.setScalar(s);
+  W.mapRoot.updateMatrixWorld(true);
+}
+async function applyScale(s) {
+  if (!W.mapRoot || !mapInfo) return;
+  const info = WLD.setMapScale(s);
+  if (!info) return;
+  patchMap(S.mapId, { scale: s, autoScale: false, groundY: null });
+  const cfg = mapData(S.mapId);
+  const found = WLD.findSpawnAndGround(mapInfo.root, cfg);
+  S.groundY = found.groundY; WLD.setGroundY(found.groundY);
+  S.spawn = { pos: found.spawn.pos, yaw: found.spawn.yaw };
+  PH.buildStatic(mapInfo.root, cfg, found.groundY);
+  PH.resetVehicle(S.spawn);
+  WLD.snapCamera(S.spawn.pos, S.spawn.yaw);
+  TRF.clearTraffic(); TRF.buildCurves(S.mapId);
+  UI.setHudInfo();
+  await WLD.bakeMinimap(mapInfo.root);
+  updateViewInfo();
+  UI.toast(`Масштаб карты ×${s.toFixed(2)} · город ${WLD.mapStats().dims[0].toFixed(0)} м · спавн перенесён`, 'ok');
 }
 function buildCarModel() {
   if (carRoot) { W.scene.remove(carRoot); carRoot = null; }
@@ -393,18 +422,25 @@ function buildCarModel() {
   W.scene.add(carRoot);
 
   wheelBase = {};
-  const names = {};
-  if (carMeta?.wheels) for (const k in carMeta.wheels) if (carMeta.wheels[k]) names[k] = carMeta.wheels[k].name;
-  for (const k in names) {
-    const n = model.getObjectByName(names[k]);
+  if (carMeta?.wheels) for (const k in carMeta.wheels) {
+    const src = carMeta.wheels[k]; if (!src) continue;
+    const n = model.getObjectByName(src.name);
     if (n) wheelBase[k] = { node: n, q: n.quaternion.clone(), p: n.position.clone() };
   }
   applyCarTransform();
   A.applyPaint(carInner, carMeta, tune);
   TEX.attachCar(carInner, S.carId);
-  if (!Object.keys(wheelBase).length) UI.toast('Колёса не найдены по именам нодов — машина едет целиком. Это не мешает ездить.', 'warn');
+  if (!Object.keys(wheelBase).length) UI.toast('Колёса не найдены по именам нодов — машина едет целиком. Ездить это не мешает.', 'warn');
 }
-function rebuildCarModel() { carEntry = A.cachedCar(S.carId); carMeta = carEntry?.meta; if (carEntry) buildCarModel(); }
+function rebuildCarModel() {
+  carEntry = A.cachedCar(S.carId);
+  if (!carEntry) return;
+  carMeta = carEntry.meta;
+  fitCarModel();
+  buildCarModel();
+  if (PH.chassis) PH.createVehicle(tune, { pos: [carRoot.position.x, carRoot.position.y, carRoot.position.z], yaw: ED.currentYaw() });
+  updateViewInfo();
+}
 function applyCarTransform() {
   if (!carInner) return;
   carInner.rotation.y = -(carMeta?.forwardAngle ?? 0) + (tune.yaw || 0);
@@ -412,18 +448,20 @@ function applyCarTransform() {
   carInner.position.y = -PH.restHeight + (tune.yOffset || 0);
 }
 function updateViewInfo() {
-  const r = WLD.roadInfo();
-  const b = W.mapBox;
-  const dims = b ? `${(b.max.x - b.min.x).toFixed(0)}×${(b.max.y - b.min.y).toFixed(0)}×${(b.max.z - b.min.z).toFixed(0)}` : '—';
-  WLD.setViewInfo(`КАРТА <b>${dims}</b> м · ДОРОГА y=<b>${S.groundY.toFixed(1)}</b> · ПРОСВЕТ <b>${r.clearance.toFixed(0)}</b> м · МАШИНА <b>${carLen.toFixed(2)}</b> м · ТОЧЕК ${r.samples}`);
+  const r = WLD.roadInfo(), st = WLD.mapStats();
+  WLD.setViewInfo(
+    `КАРТА <b>${st.dims[0].toFixed(0)}×${st.dims[2].toFixed(0)}</b> м · масштаб <b>×${st.scale.toFixed(2)}</b><br>` +
+    `ДОРОГА y=<b>${S.groundY.toFixed(1)}</b> · просвет <b>${r.clearance.toFixed(0)}</b> м<br>` +
+    `МАШИНА <b>${carLen.toFixed(2)}</b> м · мешей <b>${st.meshes}</b>`);
 }
 function liftToRoad() {
   if (!carRoot || !PH.chassis) return;
   const y = WLD.surfaceUnder(carRoot.position.x, carRoot.position.z);
-  if (y == null) { UI.toast('Под машиной нет геометрии — жми ЦЕНТР КАРТЫ или двигай ПОЛ Y', 'warn'); return; }
+  if (y == null) { UI.toast('Под машиной нет геометрии — жми ЦЕНТР или двигай УРОВЕНЬ ПОЛА', 'warn'); return; }
   S.groundY = y; WLD.setGroundY(y); PH.moveGround(y);
-  PH.resetVehicle({ pos: [carRoot.position.x, y + 1.3, carRoot.position.z], yaw: ED.currentYaw() });
-  WLD.snapCamera([carRoot.position.x, y + 1.3, carRoot.position.z], ED.currentYaw());
+  const pos = [carRoot.position.x, y + 1.3, carRoot.position.z], yaw = ED.currentYaw();
+  PH.resetVehicle({ pos, yaw });
+  WLD.snapCamera(pos, yaw);
   updateViewInfo();
   UI.toast(`Машина на поверхности: y=${y.toFixed(1)}`, 'ok');
 }
@@ -435,7 +473,7 @@ function toMapCenter() {
   PH.resetVehicle(S.spawn);
   WLD.snapCamera(c.pos, c.yaw);
   updateViewInfo();
-  UI.toast(`Перенос в центр карты, y=${c.groundY.toFixed(1)}`, 'ok');
+  UI.toast(`Перенос в центр города, y=${c.groundY.toFixed(1)}`, 'ok');
 }
 function startLap() {
   S.run.active = true; S.run.time = 0; S.run.cp = 0; S.run.total = checkpoints.length;
@@ -490,7 +528,10 @@ function loop(t) {
   updateSmoke(dt);
   PH.forwardVector(fwd);
   WLD.updateCamera(dt, carRoot, S.telemetry.speed, fwd);
-  if (carRoot) { UI.updateHUD(); UI.drawMini(carRoot.position, fwd, checkpoints, S.run.cp, TRF.trafficPositions()); }
+  if (carRoot) {
+    UI.updateHUD();
+    WLD.drawMini(carRoot.position, fwd, checkpoints, S.run.cp, TRF.trafficPositions(), TRF.curves);
+  }
   WLD.render();
 }
 function syncCar(dt) {
