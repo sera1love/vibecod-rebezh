@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { S, bus, saveLocal } from './state.js';
-import { loadConfig, carById, mapById, tuneFor, mapData, bestFor, setBest } from './config.js';
+import { loadConfig, carById, mapById, tuneFor, mapData, patchMap, bestFor, setBest } from './config.js';
 import * as A from './assets.js';
 import * as WLD from './world.js';
 import * as PH from './physics.js';
@@ -15,7 +15,7 @@ import * as TEX from './textures.js';
 const W = WLD.W;
 let carRoot = null, carInner = null, carMeta = null, wheelBase = null, carEntry = null;
 let checkpoints = [], mapInfo = null, tune = null;
-let last = performance.now(), hintTimer = 0, autoOffsetDone = false;
+let last = performance.now(), hintTimer = 0, autoOffsetDone = false, stuckTimer = 0;
 const fwd = new THREE.Vector3(), tmp = new THREE.Vector3();
 const smoke = { pts: null, geo: null, pos: null, life: null, vel: null, n: 320, head: 0 };
 const skid = { mesh: null, i: 0, max: 420 };
@@ -46,6 +46,16 @@ function fatal(e) {
     TEX.initTextures({ onOpen: () => { if (S.phase === 'drive') handlers.pause(); } });
     initSoundPanel();
     bindExtraKeys();
+    WLD.mountViewControls({
+      respawn: () => respawn(),
+      setSpawn: () => handlers.spawn(),
+      lift: () => liftToRoad(),
+      ground: y => { PH.moveGround(y); S.groundY = y; patchMap(S.mapId, { groundY: y }); },
+      traffic: n => handlers.traffic(n),
+      quality: q => handlers.quality(q),
+      camera: c => handlers.camera(c),
+      mute: () => handlers.mute()
+    });
     UI.syncSettingsUI();
     UI.renderGarage();
     UI.phase('garage');
@@ -165,11 +175,11 @@ function initSoundPanel() {
   bus.on('sounds-ready', () => { if (document.body.classList.contains('snd-open')) renderSounds(); });
 }
 
-/* ---------- горячие клавиши сверх input.js ---------- */
 function bindExtraKeys() {
   addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     if (e.code === 'KeyH' && S.phase === 'drive') { e.preventDefault(); AUD.unlock(); AUD.sfx.horn(); }
+    if (e.code === 'KeyF' && (S.phase === 'drive' || S.phase === 'pause')) { e.preventDefault(); liftToRoad(); }
   });
   document.getElementById('btnRadio').addEventListener('click', () => { AUD.unlock(); toggleRadio(); });
   document.getElementById('btnTex').addEventListener('click', () => { AUD.unlock(); TEX.togglePanel(); });
@@ -186,10 +196,10 @@ const handlers = {
   respawn: () => respawn(),
   garage: () => toGarage(),
   restartLap: () => { respawn(); startLap(); UI.phase('drive'); },
-  mute: () => { AUD.unlock(); AUD.setMuted(!S.settings.muted); saveLocal('settings', S.settings); UI.renderSound(); },
+  mute: () => { AUD.unlock(); AUD.setMuted(!S.settings.muted); saveLocal('settings', S.settings); UI.renderSound(); WLD.syncViewInputs(); },
   volume: v => { AUD.setVolume(v); saveLocal('settings', S.settings); },
-  camera: c => { S.settings.camera = c; saveLocal('settings', S.settings); UI.syncSettingsUI(); },
-  quality: q => { WLD.setQuality(q); saveLocal('settings', S.settings); UI.syncSettingsUI(); },
+  camera: c => { S.settings.camera = c; saveLocal('settings', S.settings); UI.syncSettingsUI(); WLD.syncViewInputs(); },
+  quality: q => { WLD.setQuality(q); saveLocal('settings', S.settings); UI.syncSettingsUI(); WLD.syncViewInputs(); },
   damageToggle: () => { S.settings.damage = !S.settings.damage; saveLocal('settings', S.settings); UI.syncSettingsUI(); },
   traffic: n => {
     AUD.unlock();
@@ -277,8 +287,16 @@ const handlers = {
     if (ED.REC.mode === 'lap') handlers.recStop();
     else { ED.startRecording('lap'); UI.toast('Запись круга: проезжай трассу, потом снова K', 'ok'); }
   },
-  ground: () => { if (!carRoot) return; UI.toast(ED.alignGround().msg, 'ok'); },
-  spawn: () => { if (!carRoot) return; UI.toast(ED.setSpawnHere(carRoot.position, ED.currentYaw()).msg, 'ok'); }
+  ground: () => {
+    if (!carRoot) return;
+    const r = ED.alignGround();
+    WLD.setGroundY(S.groundY); WLD.syncViewInputs();
+    UI.toast(r.msg, 'ok');
+  },
+  spawn: () => {
+    if (!carRoot) return;
+    UI.toast(ED.setSpawnHere(carRoot.position, ED.currentYaw()).msg, 'ok');
+  }
 };
 
 /* ---------- заезд ---------- */
@@ -296,19 +314,19 @@ async function startDrive() {
 
     mapInfo = WLD.attachMap(A.cloneScene(mapEntry), mapCfg);
     WLD.setEnvironment(mapCfg.env);
-    TEX.attachMap(mapInfo.root, S.mapId);
 
-    const pref = mapCfg.spawn?.pos || [0, 0, 0];
-    let gy = mapCfg.groundY;
-    if (gy == null) gy = WLD.findGroundY(mapInfo.root, pref[0], pref[2] ?? 0, 0);
+    document.getElementById('bootMsg').textContent = 'поиск дороги…';
+    const found = WLD.findSpawnAndGround(mapInfo.root, mapCfg);
+    const gy = mapCfg.groundY != null ? mapCfg.groundY : found.groundY;
     S.groundY = gy;
-    const sp = WLD.findClearSpawn(mapInfo.root, gy, pref, mapCfg.size || 420);
-    S.spawn = { pos: [sp.x, gy + 1.1, sp.z], yaw: mapCfg.spawn?.yaw || 0 };
+    WLD.setGroundY(gy);
+    S.spawn = { pos: [found.spawn.pos[0], gy + 1.4, found.spawn.pos[2]], yaw: mapCfg.spawn?.yaw ?? found.spawn.yaw };
 
+    TEX.attachMap(mapInfo.root, S.mapId);
     PH.buildStatic(mapInfo.root, mapCfg, gy);
     PH.createVehicle(tune, S.spawn);
     buildCarModel();
-    autoOffsetDone = false;
+    autoOffsetDone = false; stuckTimer = 0;
 
     TRF.clearTraffic(); TRF.buildCurves(S.mapId);
     checkpoints = mapCfg.checkpoints || [];
@@ -319,14 +337,17 @@ async function startDrive() {
     clearEffects();
     hintTimer = 0; document.getElementById('hintBar').style.opacity = 1;
 
-    UI.setHudInfo(); UI.phase('drive'); UI.syncSettingsUI();
+    W.camPos.set(S.spawn.pos[0], S.spawn.pos[1] + W.chaseHeight, S.spawn.pos[2] - W.chaseDist);
+    W.camLook.set(S.spawn.pos[0], S.spawn.pos[1], S.spawn.pos[2]);
+
+    UI.setHudInfo(); UI.phase('drive'); UI.syncSettingsUI(); WLD.syncViewInputs();
     if (S.mode === 'time') {
       if (checkpoints.length >= 3) startLap();
       else UI.toast('Для гонки нужен круг: проедь трассу и нажми K дважды. Пока — свободная езда.', 'warn');
     }
     if (PH.triSkipped) UI.toast(`Коллизии карты упрощены: ${PH.triSkipped} мешей не вошли в лимит полигонов.`, 'warn');
     document.getElementById('boot').hidden = true;
-    UI.toast(`${mapById(S.mapId).name} · ${carById(S.carId).name} — поехали`, 'ok');
+    UI.toast(`${mapById(S.mapId).name} · дорога найдена на y=${gy.toFixed(1)} · поехали`, 'ok');
   } catch (e) {
     console.error(e);
     document.getElementById('boot').hidden = true;
@@ -359,6 +380,15 @@ function applyCarTransform() {
   carInner.scale.setScalar(tune.scale || 1);
   carInner.position.y = -PH.restHeight + (tune.yOffset || 0);
 }
+function liftToRoad() {
+  if (!carRoot || !PH.chassis) return;
+  const y = WLD.surfaceUnder(carRoot.position.x, carRoot.position.z);
+  if (y == null) { UI.toast('Под машиной нет геометрии карты — двигай ползунком ПОЛ Y или жми РЕСПАВН', 'warn'); return; }
+  S.groundY = y; WLD.setGroundY(y); PH.moveGround(y);
+  PH.resetVehicle({ pos: [carRoot.position.x, y + 1.4, carRoot.position.z], yaw: ED.currentYaw() });
+  WLD.syncViewInputs();
+  UI.toast(`Машина поставлена на поверхность: y=${y.toFixed(1)}`, 'ok');
+}
 function startLap() {
   S.run.active = true; S.run.time = 0; S.run.cp = 0; S.run.total = checkpoints.length;
   WLD.highlightGate(0);
@@ -367,7 +397,7 @@ function startLap() {
 function respawn() {
   if (!PH.chassis) return;
   PH.resetVehicle(S.spawn);
-  S.telemetry.damage = 0;
+  S.telemetry.damage = 0; stuckTimer = 0;
   if (S.run.active) { S.run.time += 3; UI.toast('Респавн: +3 секунды штрафа', 'warn'); }
   if (S.phase === 'crash' || S.phase === 'results') UI.phase('drive');
   clearInput();
@@ -449,8 +479,13 @@ function syncCar(dt) {
       if (Math.random() < .7) addSkid(tmp, Math.atan2(fwd.x, fwd.z));
     }
   }
-  W.brakeLight.intensity = (CTRL.brake > .1 || S.telemetry.reverse) ? 6 : 0;
-  if (carRoot.position.y < S.groundY - 60) { respawn(); UI.toast('Вылет за пределы карты — возврат на спавн', 'warn'); }
+  W.brakeLight.intensity = (CTRL.brake > .1 || S.telemetry.reverse) ? 160 : 0;
+
+  if (carRoot.position.y < S.groundY - 25) { respawn(); UI.toast('Провал под карту — возврат на спавн', 'warn'); return; }
+  if (S.telemetry.grounded === 0 && S.telemetry.speed < .4) {
+    stuckTimer += dt;
+    if (stuckTimer > 4) { stuckTimer = 0; liftToRoad(); }
+  } else stuckTimer = 0;
 }
 function checkCheckpoints() {
   if (!S.run.active || !checkpoints.length) return;
